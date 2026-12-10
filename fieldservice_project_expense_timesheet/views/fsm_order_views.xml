@@ -14,7 +14,7 @@
                     type="object"
                     class="oe_stat_button"
                     icon="fa-money"
-                    attrs="{'invisible': [('project_analytic_account_id', '=', False)]}"
+                    invisible="not project_analytic_account_id"
                     groups="hr_expense.group_hr_expense_user"
                 >
                     <field
@@ -28,7 +28,7 @@
                     type="object"
                     class="oe_stat_button"
                     icon="fa-clock-o"
-                    attrs="{'invisible': [('project_task_id', '=', False)]}"
+                    invisible="not project_task_id"
                     groups="hr_timesheet.group_hr_timesheet_user"
                 >
                     <field
