@@ -1,4 +1,5 @@
 from odoo import api, fields, models
+from odoo.tools import SQL
 
 
 class FSMOrder(models.Model):
@@ -7,7 +8,7 @@ class FSMOrder(models.Model):
     project_analytic_account_id = fields.Many2one(
         "account.analytic.account",
         string="Project Analytic Account",
-        related="project_id.analytic_account_id",
+        related="project_id.account_id",
         readonly=True,
     )
     project_expense_count = fields.Integer(
@@ -21,25 +22,34 @@ class FSMOrder(models.Model):
 
     @api.depends("project_analytic_account_id", "project_task_id.effective_hours")
     def _compute_project_costs_and_hours(self):
-        analytic_ids = {order.project_analytic_account_id.id for order in self if order.project_analytic_account_id}
+        analytic_ids = {
+            order.project_analytic_account_id.id
+            for order in self
+            if order.project_analytic_account_id
+        }
         expense_count_per_analytic = {}
 
         if analytic_ids:
             expense_query = self.env["hr.expense"]._search([])
-            expense_query.add_where("hr_expense.analytic_distribution IS NOT NULL")
+            expense_query.add_where(SQL("hr_expense.analytic_distribution IS NOT NULL"))
             expense_query.add_where(
-                "hr_expense.analytic_distribution ?| %s",
-                [[str(analytic_id) for analytic_id in analytic_ids]],
+                SQL(
+                    "hr_expense.analytic_distribution ?| %s",
+                    [str(analytic_id) for analytic_id in analytic_ids],
+                )
             )
             expense_query.order = None
-            query_string, query_params = expense_query.select(
-                "jsonb_object_keys(hr_expense.analytic_distribution) AS analytic_account_id",
-                "COUNT(hr_expense.id) AS expense_count",
+            expense_query.groupby = SQL(
+                "jsonb_object_keys(hr_expense.analytic_distribution)"
             )
-            query_string = (
-                f"{query_string} GROUP BY jsonb_object_keys(hr_expense.analytic_distribution)"
+            query = expense_query.select(
+                SQL(
+                    "jsonb_object_keys(hr_expense.analytic_distribution)"
+                    " AS analytic_account_id"
+                ),
+                SQL("COUNT(hr_expense.id) AS expense_count"),
             )
-            self.env.cr.execute(query_string, query_params)
+            self.env.cr.execute(query)
             expense_count_per_analytic = {
                 int(record["analytic_account_id"]): record["expense_count"]
                 for record in self.env.cr.dictfetchall()
@@ -50,11 +60,15 @@ class FSMOrder(models.Model):
                 order.project_analytic_account_id.id,
                 0,
             )
-            order.project_task_hours = order.project_task_id.effective_hours if order.project_task_id else 0.0
+            order.project_task_hours = (
+                order.project_task_id.effective_hours if order.project_task_id else 0.0
+            )
 
     def action_add_project_expense(self):
         self.ensure_one()
-        action = self.env["ir.actions.actions"]._for_xml_id("hr_expense.hr_expense_actions_my_all")
+        action = self.env["ir.actions.actions"]._for_xml_id(
+            "hr_expense.hr_expense_actions_my_all"
+        )
         action["view_mode"] = "form"
         action["views"] = [(self.env.ref("hr_expense.hr_expense_view_form").id, "form")]
         action["res_id"] = False
@@ -85,7 +99,9 @@ class FSMOrder(models.Model):
             "type": "ir.actions.act_window",
             "res_model": "account.analytic.line",
             "view_mode": "form",
-            "views": [(self.env.ref("hr_timesheet.timesheet_view_form_user").id, "form")],
+            "views": [
+                (self.env.ref("hr_timesheet.timesheet_view_form_user").id, "form")
+            ],
             "target": "current",
             "context": {
                 **self.env.context,
